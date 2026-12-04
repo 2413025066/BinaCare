@@ -1,10 +1,17 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'login_page.dart';
 
-class ProfilSiswaPage extends StatelessWidget {
+class ProfilSiswaPage extends StatefulWidget {
   const ProfilSiswaPage({super.key});
 
+  @override
+  State<ProfilSiswaPage> createState() => _ProfilSiswaPageState();
+}
+
+class _ProfilSiswaPageState extends State<ProfilSiswaPage> {
   static const Color primary = Color(0xFF2F6FA3);
   static const Color primaryDark = Color(0xFF205783);
   static const Color background = Color(0xFFF5F8FC);
@@ -12,8 +19,167 @@ class ProfilSiswaPage extends StatelessWidget {
   static const Color textMuted = Color(0xFF6B7280);
   static const Color borderColor = Color(0xFFE5EAF1);
 
+  final User? currentUser = FirebaseAuth.instance.currentUser;
+
+  Future<void> _editPhone(String currentPhone) async {
+    final controller = TextEditingController(text: currentPhone);
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Ubah Nomor Telepon'),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Nomor Telepon',
+              hintText: 'Contoh: 081234567890',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(
+                  dialogContext,
+                  controller.text.trim(),
+                );
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (result == null || currentUser == null) return;
+
+    if (result.isEmpty) {
+      _showMessage('Nomor telepon tidak boleh kosong.');
+      return;
+    }
+
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser!.uid)
+          .set({
+        'nomorTelepon': result,
+      }, SetOptions(merge: true));
+
+      if (!mounted) return;
+      _showMessage('Nomor telepon berhasil diperbarui.');
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('Gagal menyimpan nomor telepon: $e');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _logout() async {
+    try {
+      await FirebaseAuth.instance.signOut();
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const LoginPage(),
+        ),
+        (route) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('Gagal keluar dari akun: $e');
+    }
+  }
+
+  void _showLogoutDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          content: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.logout_rounded,
+                color: Color(0xFFD32F2F),
+                size: 45,
+              ),
+              SizedBox(height: 15),
+              Text(
+                'Keluar dari akun?',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: textDark,
+                ),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'Kamu akan kembali ke halaman login BinaCare.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: textMuted,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD32F2F),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _logout();
+              },
+              child: const Text('Ya, Keluar'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (currentUser == null) {
+      return Scaffold(
+        backgroundColor: background,
+        body: const Center(
+          child: Text('Silakan login terlebih dahulu.'),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: background,
       appBar: AppBar(
@@ -30,40 +196,76 @@ class ProfilSiswaPage extends StatelessWidget {
           ),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildProfileHeader(),
-            const SizedBox(height: 25),
-            _buildSectionTitle(
-              'Informasi Pribadi',
-              'Informasi identitas yang terdaftar di BinaCare.',
-            ),
-            const SizedBox(height: 14),
-            _buildDataCard(),
-            const SizedBox(height: 20),
-            _buildPrivacyCard(),
-            const SizedBox(height: 25),
-            _buildLogoutButton(context),
-            const SizedBox(height: 10),
-            const Center(
-              child: Text(
-                'BinaCare • Layanan Konseling Siswa',
-                style: TextStyle(
-                  color: Color(0xFF9CA3AF),
-                  fontSize: 11,
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUser!.uid)
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: primary),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text('Gagal memuat data profil.'),
+            );
+          }
+
+          final data = snapshot.data?.data() ?? {};
+
+          final nama = data['nama']?.toString() ?? '-';
+          final nis = data['nis']?.toString() ?? '-';
+          final kelas = data['kelas']?.toString() ?? '-';
+          final email = currentUser!.email ??
+              data['email']?.toString() ??
+              '-';
+          final nomorTelepon =
+              data['nomorTelepon']?.toString() ?? '';
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildProfileHeader(nama, kelas),
+                const SizedBox(height: 25),
+                _buildSectionTitle(
+                  'Informasi Pribadi',
+                  'Informasi identitas yang terdaftar di BinaCare.',
                 ),
-              ),
+                const SizedBox(height: 14),
+                _buildDataCard(
+                  nis,
+                  kelas,
+                  email,
+                  nomorTelepon,
+                ),
+                const SizedBox(height: 20),
+                _buildPrivacyCard(),
+                const SizedBox(height: 25),
+                _buildLogoutButton(),
+                const SizedBox(height: 10),
+                const Center(
+                  child: Text(
+                    'BinaCare • Layanan Konseling Siswa',
+                    style: TextStyle(
+                      color: Color(0xFF9CA3AF),
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildProfileHeader() {
+  Widget _buildProfileHeader(String nama, String kelas) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(22, 25, 22, 23),
@@ -102,10 +304,10 @@ class ProfilSiswaPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 15),
-          const Text(
-            'Ahmad Rizky',
+          Text(
+            nama,
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               color: Colors.white,
               fontSize: 22,
               fontWeight: FontWeight.w800,
@@ -121,18 +323,18 @@ class ProfilSiswaPage extends StatelessWidget {
               color: Colors.white.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                const Icon(
                   Icons.school_rounded,
                   color: Colors.white,
                   size: 15,
                 ),
-                SizedBox(width: 6),
+                const SizedBox(width: 6),
                 Text(
-                  'Siswa • XI IPA 1',
-                  style: TextStyle(
+                  'Siswa • $kelas',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -179,7 +381,12 @@ class ProfilSiswaPage extends StatelessWidget {
     );
   }
 
-  Widget _buildDataCard() {
+  Widget _buildDataCard(
+    String nis,
+    String kelas,
+    String email,
+    String nomorTelepon,
+  ) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(17),
@@ -193,25 +400,41 @@ class ProfilSiswaPage extends StatelessWidget {
           _profileItem(
             icon: Icons.badge_outlined,
             label: 'Nomor Induk Siswa',
-            value: '123456',
+            value: nis,
           ),
           _buildDivider(),
           _profileItem(
             icon: Icons.school_outlined,
             label: 'Kelas',
-            value: 'XI IPA 1',
+            value: kelas,
           ),
           _buildDivider(),
           _profileItem(
             icon: Icons.email_outlined,
             label: 'Alamat Email',
-            value: 'ahmad.rizky@email.com',
+            value: email,
           ),
           _buildDivider(),
-          _profileItem(
-            icon: Icons.phone_outlined,
-            label: 'Nomor Telepon',
-            value: '081234567890',
+          Row(
+            children: [
+              Expanded(
+                child: _profileItem(
+                  icon: Icons.phone_outlined,
+                  label: 'Nomor Telepon',
+                  value: nomorTelepon.isEmpty
+                      ? 'Belum diisi'
+                      : nomorTelepon,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Ubah nomor telepon',
+                onPressed: () => _editPhone(nomorTelepon),
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  color: primary,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -326,11 +549,11 @@ class ProfilSiswaPage extends StatelessWidget {
     );
   }
 
-  Widget _buildLogoutButton(BuildContext context) {
+  Widget _buildLogoutButton() {
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton.icon(
-        onPressed: () => _showLogoutDialog(context),
+        onPressed: _showLogoutDialog,
         icon: const Icon(Icons.logout_rounded, size: 19),
         label: const Text(
           'Keluar dari Akun',
@@ -351,108 +574,6 @@ class ProfilSiswaPage extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-
-  void _showLogoutDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFEEEE),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Icon(
-                  Icons.logout_rounded,
-                  color: Color(0xFFD32F2F),
-                  size: 29,
-                ),
-              ),
-              const SizedBox(height: 17),
-              const Text(
-                'Keluar dari akun?',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  color: textDark,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Kamu akan kembali ke halaman login BinaCare.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.5,
-                  color: textMuted,
-                ),
-              ),
-            ],
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-          actions: [
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: textMuted,
-                      side: const BorderSide(color: borderColor),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text('Batal'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(dialogContext);
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const LoginPage(),
-                        ),
-                        (route) => false,
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFD32F2F),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text(
-                      'Ya, Keluar',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        );
-      },
     );
   }
 }

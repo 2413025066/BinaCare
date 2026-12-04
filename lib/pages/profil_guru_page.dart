@@ -1,5 +1,7 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'login_page.dart';
 
 class ProfilGuruPage extends StatefulWidget {
@@ -17,11 +19,18 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
   static const Color textMuted = Color(0xFF6B7280);
   static const Color borderColor = Color(0xFFE5EAF1);
 
-  String nama = 'Ibu Siti Rahmawati';
-  String nip = '198765432021012001';
-  String email = 'siti.rahmawati@email.com';
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  String nama = '';
+  String nip = '';
+  String email = '';
 
   bool sedangEdit = false;
+  bool sedangMemuat = true;
+  bool sedangMenyimpan = false;
+
+  String? pesanError;
 
   late final TextEditingController namaController;
   late final TextEditingController nipController;
@@ -30,9 +39,12 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
   @override
   void initState() {
     super.initState();
-    namaController = TextEditingController(text: nama);
-    nipController = TextEditingController(text: nip);
-    emailController = TextEditingController(text: email);
+
+    namaController = TextEditingController();
+    nipController = TextEditingController();
+    emailController = TextEditingController();
+
+    _ambilProfil();
   }
 
   @override
@@ -43,6 +55,63 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
     super.dispose();
   }
 
+  // Mengambil data profil dari Firestore.
+  Future<void> _ambilProfil() async {
+    try {
+      final user = _auth.currentUser;
+
+      if (user == null) {
+        if (!mounted) return;
+
+        setState(() {
+          sedangMemuat = false;
+          pesanError = 'Pengguna belum login. Silakan login kembali.';
+        });
+        return;
+      }
+
+      final doc = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      if (!doc.exists) {
+        if (!mounted) return;
+
+        setState(() {
+          sedangMemuat = false;
+          pesanError = 'Data profil Guru BK tidak ditemukan.';
+        });
+        return;
+      }
+
+      final data = doc.data()!;
+
+      if (!mounted) return;
+
+      setState(() {
+        nama = data['nama']?.toString() ?? '';
+        nip = data['nip']?.toString() ?? '';
+        email = data['email']?.toString() ?? user.email ?? '';
+
+        namaController.text = nama;
+        nipController.text = nip;
+        emailController.text = email;
+
+        sedangMemuat = false;
+        pesanError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+        pesanError = 'Gagal mengambil data profil: $e';
+      });
+    }
+  }
+
+  // Memulai proses edit profil.
   void _mulaiEdit() {
     namaController.text = nama;
     nipController.text = nip;
@@ -53,6 +122,7 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
     });
   }
 
+  // Membatalkan proses edit.
   void _batalEdit() {
     namaController.text = nama;
     nipController.text = nip;
@@ -63,42 +133,111 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
     });
   }
 
-  void _simpanProfil() {
+  // Menyimpan perubahan profil ke Firebase.
+  Future<void> _simpanProfil() async {
     final namaBaru = namaController.text.trim();
     final nipBaru = nipController.text.trim();
     final emailBaru = emailController.text.trim();
 
     if (namaBaru.isEmpty || nipBaru.isEmpty || emailBaru.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Semua informasi profil harus diisi.'),
-          backgroundColor: Color(0xFFD32F2F),
-        ),
+      _tampilkanPesan(
+        'Semua informasi profil harus diisi.',
+        error: true,
       );
       return;
     }
 
-    if (!emailBaru.contains('@') || !emailBaru.contains('.')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Masukkan alamat email yang valid.'),
-          backgroundColor: Color(0xFFD32F2F),
-        ),
+    final polaEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+    if (!polaEmail.hasMatch(emailBaru)) {
+      _tampilkanPesan(
+        'Masukkan alamat email yang valid.',
+        error: true,
+      );
+      return;
+    }
+
+    final user = _auth.currentUser;
+
+    if (user == null) {
+      _tampilkanPesan(
+        'Pengguna belum login.',
+        error: true,
       );
       return;
     }
 
     setState(() {
-      nama = namaBaru;
-      nip = nipBaru;
-      email = emailBaru;
-      sedangEdit = false;
+      sedangMenyimpan = true;
     });
 
+    try {
+      // Perbarui email di Firebase Authentication jika berubah.
+      if (emailBaru != user.email) {
+        await user.verifyBeforeUpdateEmail(emailBaru);
+      }
+
+      // Simpan data profil ke Firestore.
+      await _firestore.collection('users').doc(user.uid).set({
+        'nama': namaBaru,
+        'nip': nipBaru,
+        'email': emailBaru,
+      }, SetOptions(merge: true));
+
+      if (!mounted) return;
+
+      setState(() {
+        nama = namaBaru;
+        nip = nipBaru;
+        email = emailBaru;
+        sedangEdit = false;
+        sedangMenyimpan = false;
+      });
+
+      _tampilkanPesan(
+        'Profil berhasil diperbarui.',
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        sedangMenyimpan = false;
+      });
+
+      String pesan = e.message ?? 'Gagal memperbarui email.';
+
+      if (e.code == 'requires-recent-login') {
+        pesan = 'Perubahan email memerlukan login ulang. Silakan login kembali.';
+      } else if (e.code == 'email-already-in-use') {
+        pesan = 'Email tersebut sudah digunakan akun lain.';
+      } else if (e.code == 'invalid-email') {
+        pesan = 'Format email tidak valid.';
+      }
+
+      _tampilkanPesan(pesan, error: true);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        sedangMenyimpan = false;
+      });
+
+      _tampilkanPesan(
+        'Gagal menyimpan profil: $e',
+        error: true,
+      );
+    }
+  }
+
+  void _tampilkanPesan(String pesan, {bool error = false}) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Profil berhasil diperbarui.'),
-        backgroundColor: Color(0xFF2E7D32),
+      SnackBar(
+        content: Text(pesan),
+        backgroundColor: error
+            ? const Color(0xFFD32F2F)
+            : const Color(0xFF2E7D32),
       ),
     );
   }
@@ -121,38 +260,84 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
           ),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildProfileHeader(),
-            const SizedBox(height: 25),
-            _buildSectionTitle(
-              'Informasi Pribadi',
-              'Informasi identitas Guru BK yang terdaftar di BinaCare.',
-            ),
-            const SizedBox(height: 14),
-            _buildDataCard(),
-            const SizedBox(height: 14),
-            _buildEditButtons(),
-            const SizedBox(height: 20),
-            _buildPrivacyCard(),
-            const SizedBox(height: 25),
-            _buildLogoutButton(),
-            const SizedBox(height: 10),
-            const Center(
-              child: Text(
-                'BinaCare • Layanan Konseling Siswa',
-                style: TextStyle(
-                  color: Color(0xFF9CA3AF),
-                  fontSize: 11,
-                ),
+      body: sedangMemuat
+          ? const Center(
+              child: CircularProgressIndicator(
+                color: primary,
               ),
-            ),
-          ],
-        ),
-      ),
+            )
+          : pesanError != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          color: Color(0xFFD32F2F),
+                          size: 45,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          pesanError!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: textMuted,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                        ElevatedButton(
+                          onPressed: () {
+                            setState(() {
+                              sedangMemuat = true;
+                              pesanError = null;
+                            });
+                            _ambilProfil();
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: primary,
+                            foregroundColor: Colors.white,
+                          ),
+                          child: const Text('Coba Lagi'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildProfileHeader(),
+                      const SizedBox(height: 25),
+                      _buildSectionTitle(
+                        'Informasi Pribadi',
+                        'Informasi identitas Guru BK yang terdaftar di BinaCare.',
+                      ),
+                      const SizedBox(height: 14),
+                      _buildDataCard(),
+                      const SizedBox(height: 14),
+                      _buildEditButtons(),
+                      const SizedBox(height: 20),
+                      _buildPrivacyCard(),
+                      const SizedBox(height: 25),
+                      _buildLogoutButton(),
+                      const SizedBox(height: 10),
+                      const Center(
+                        child: Text(
+                          'BinaCare • Layanan Konseling Siswa',
+                          style: TextStyle(
+                            color: Color(0xFF9CA3AF),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
     );
   }
 
@@ -439,7 +624,7 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
               ),
               const SizedBox(height: 5),
               Text(
-                value,
+                value.isEmpty ? '-' : value,
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -459,7 +644,7 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
         children: [
           Expanded(
             child: OutlinedButton(
-              onPressed: _batalEdit,
+              onPressed: sedangMenyimpan ? null : _batalEdit,
               style: OutlinedButton.styleFrom(
                 foregroundColor: textMuted,
                 backgroundColor: Colors.white,
@@ -478,9 +663,20 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
           const SizedBox(width: 12),
           Expanded(
             child: ElevatedButton.icon(
-              onPressed: _simpanProfil,
-              icon: const Icon(Icons.save_outlined, size: 18),
-              label: const Text('Simpan'),
+              onPressed: sedangMenyimpan ? null : _simpanProfil,
+              icon: sedangMenyimpan
+                  ? const SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.save_outlined, size: 18),
+              label: Text(
+                sedangMenyimpan ? 'Menyimpan...' : 'Simpan',
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: primary,
                 foregroundColor: Colors.white,
@@ -662,15 +858,29 @@ class _ProfilGuruPageState extends State<ProfilGuruPage> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: () {
+                    onPressed: () async {
                       Navigator.pop(dialogContext);
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const LoginPage(),
-                        ),
-                        (route) => false,
-                      );
+
+                      try {
+                        await _auth.signOut();
+
+                        if (!mounted) return;
+
+                        Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const LoginPage(),
+                          ),
+                          (route) => false,
+                        );
+                      } catch (e) {
+                        if (!mounted) return;
+
+                        _tampilkanPesan(
+                          'Gagal keluar dari akun: $e',
+                          error: true,
+                        );
+                      }
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFD32F2F),

@@ -1346,7 +1346,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: biru.withOpacity(0.20),
+            color: biru.withValues(alpha: 0.20),
             blurRadius: 20,
             offset: const Offset(0, 9),
           ),
