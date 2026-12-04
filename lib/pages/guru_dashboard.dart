@@ -253,7 +253,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
         'isRead': false,
         'createdAt': FieldValue.serverTimestamp(),
         'pengajuanId': pengajuanId,
-        'pengirimId': _user!.uid,
+        'pengirimId': _user.uid,
       });
 
       return true;
