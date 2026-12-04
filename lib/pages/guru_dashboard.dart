@@ -67,7 +67,6 @@ class _GuruDashboardState extends State<GuruDashboard> {
         .snapshots();
   }
 
-  // STREAM NOTIFIKASI GURU BK
   Stream<QuerySnapshot<Map<String, dynamic>>> _streamNotifikasi() {
     if (_user == null) {
       return const Stream.empty();
@@ -79,7 +78,6 @@ class _GuruDashboardState extends State<GuruDashboard> {
         .snapshots();
   }
 
-  // IKON LONCENG DENGAN TITIK MERAH
   Widget _ikonNotifikasi() {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _streamNotifikasi(),
@@ -142,11 +140,6 @@ class _GuruDashboardState extends State<GuruDashboard> {
     ];
 
     return '${value.day} ${bulan[value.month - 1]} ${value.year}';
-  }
-
-  String _formatJam(TimeOfDay value) {
-    return '${value.hour.toString().padLeft(2, '0')}:'
-        '${value.minute.toString().padLeft(2, '0')}';
   }
 
   String _tanggalDariData(dynamic value) {
@@ -237,10 +230,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
     final pengajuanId = pengajuan['id']?.trim() ?? '';
 
     if (siswaId.isEmpty || pengajuanId.isEmpty || _user == null) {
-      debugPrint(
-        'Notifikasi tidak dikirim: UID siswa, ID pengajuan, '
-        'atau akun Guru BK tidak ditemukan.',
-      );
+      debugPrint('Notifikasi tidak dikirim: data penerima atau pengirim tidak ditemukan.');
       return false;
     }
 
@@ -281,6 +271,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
     );
   }
 
+  // TERIMA PENGAJUAN LANGSUNG TANPA MEMILIH JADWAL
   Future<void> _terimaPengajuan(int index) async {
     if (index < 0 || index >= _daftarPengajuan.length) return;
 
@@ -298,280 +289,54 @@ class _GuruDashboardState extends State<GuruDashboard> {
     }
 
     if ((pengajuan['siswaId'] ?? '').isEmpty) {
-      _tampilkanPesan(
-        'UID siswa tidak ditemukan pada data pengajuan.',
-      );
+      _tampilkanPesan('UID siswa tidak ditemukan.');
       return;
     }
 
-    DateTime? tanggal;
-    TimeOfDay? jamMulai;
-    TimeOfDay? jamSelesai;
-
-    final tempatController = TextEditingController(text: 'Ruang BK');
-
     try {
-      final hasil = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (dialogContext, setDialogState) => AlertDialog(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            title: const Row(
-              children: [
-                Icon(Icons.event_available_rounded, color: biru),
-                SizedBox(width: 10),
-                Expanded(child: Text('Atur Jadwal Konseling')),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0F6FC),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      children: [
-                        const CircleAvatar(
-                          backgroundColor: Colors.white,
-                          child: Icon(
-                            Icons.person_outline_rounded,
-                            color: biru,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                pengajuan['nama'] ?? '-',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                'Kelas ${pengajuan['kelas'] ?? '-'}',
-                                style: const TextStyle(
-                                  color: teksSekunder,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _dialogPickerButton(
-                    icon: Icons.calendar_month_rounded,
-                    label: tanggal == null
-                        ? 'Pilih tanggal'
-                        : _formatTanggal(tanggal!),
-                    onTap: () async {
-                      final now = DateTime.now();
-                      final today = DateTime(now.year, now.month, now.day);
-
-                      final picked = await showDatePicker(
-                        context: dialogContext,
-                        initialDate: tanggal ?? today,
-                        firstDate: today,
-                        lastDate: DateTime(now.year + 3),
-                      );
-
-                      if (picked != null) {
-                        setDialogState(() => tanggal = picked);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 9),
-                  _dialogPickerButton(
-                    icon: Icons.login_rounded,
-                    label: jamMulai == null
-                        ? 'Pilih jam mulai'
-                        : 'Mulai ${_formatJam(jamMulai!)}',
-                    onTap: () async {
-                      final picked = await showTimePicker(
-                        context: dialogContext,
-                        initialTime: jamMulai ??
-                            const TimeOfDay(hour: 9, minute: 0),
-                      );
-
-                      if (picked != null) {
-                        setDialogState(() => jamMulai = picked);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 9),
-                  _dialogPickerButton(
-                    icon: Icons.logout_rounded,
-                    label: jamSelesai == null
-                        ? 'Pilih jam selesai'
-                        : 'Selesai ${_formatJam(jamSelesai!)}',
-                    onTap: () async {
-                      final picked = await showTimePicker(
-                        context: dialogContext,
-                        initialTime: jamSelesai ??
-                            const TimeOfDay(hour: 9, minute: 30),
-                      );
-
-                      if (picked != null) {
-                        setDialogState(() => jamSelesai = picked);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: tempatController,
-                    decoration: InputDecoration(
-                      labelText: 'Tempat konseling',
-                      hintText: 'Contoh: Ruang BK',
-                      prefixIcon:
-                          const Icon(Icons.location_on_outlined),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(color: garis),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton.icon(
-                onPressed: () {
-                  if (tanggal == null ||
-                      jamMulai == null ||
-                      jamSelesai == null ||
-                      tempatController.text.trim().isEmpty) {
-                    _tampilkanPesan(
-                      'Lengkapi tanggal, jam, dan tempat konseling.',
-                    );
-                    return;
-                  }
-
-                  final mulai =
-                      jamMulai!.hour * 60 + jamMulai!.minute;
-                  final selesai =
-                      jamSelesai!.hour * 60 + jamSelesai!.minute;
-
-                  if (selesai <= mulai) {
-                    _tampilkanPesan(
-                      'Jam selesai harus setelah jam mulai.',
-                    );
-                    return;
-                  }
-
-                  Navigator.pop(dialogContext, true);
-                },
-                icon: const Icon(Icons.check_rounded, size: 18),
-                label: const Text('Simpan Jadwal'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: biru,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-
-      if (hasil != true || !mounted) return;
-
-      final tanggalJadwal = DateTime(
-        tanggal!.year,
-        tanggal!.month,
-        tanggal!.day,
-      );
-
-      final waktuJadwal =
-          '${_formatJam(jamMulai!)} - ${_formatJam(jamSelesai!)}';
-
-      await FirebaseFirestore.instance
+      final pengajuanRef = FirebaseFirestore.instance
           .collection('pengajuan_konseling')
-          .doc(id)
-          .update({
+          .doc(id);
+
+      // Memastikan status masih Menunggu sebelum menerima.
+      final dokumenTerbaru = await pengajuanRef.get();
+
+      if (!dokumenTerbaru.exists) {
+        _tampilkanPesan('Data pengajuan tidak ditemukan.');
+        return;
+      }
+
+      if (dokumenTerbaru.data()?['status'] != 'Menunggu') {
+        _tampilkanPesan('Pengajuan ini sudah diproses.');
+        return;
+      }
+
+      await pengajuanRef.update({
         'status': 'Diterima',
-        'tanggalKonseling': Timestamp.fromDate(tanggalJadwal),
-        'jamKonseling': waktuJadwal,
-        'tempat': tempatController.text.trim(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
       final notifikasiBerhasil = await _kirimNotifikasiSiswa(
         pengajuan: pengajuan,
         judul: 'Pengajuan Konseling Diterima',
-        pesan: 'Pengajuan konseling kamu telah diterima. '
-            'Jadwal: ${_formatTanggal(tanggalJadwal)}, '
-            '$waktuJadwal di ${tempatController.text.trim()}.',
+        pesan: 'Pengajuan konseling kamu telah diterima oleh Guru BK. '
+            'Silakan hubungi Guru BK untuk informasi jadwal konseling.',
       );
 
       if (!mounted) return;
 
       _tampilkanPesan(
         notifikasiBerhasil
-            ? 'Pengajuan diterima dan notifikasi siswa terkirim.'
-            : 'Jadwal berhasil disimpan, tetapi notifikasi siswa gagal dikirim.',
+            ? 'Pengajuan berhasil diterima dan notifikasi terkirim.'
+            : 'Pengajuan berhasil diterima, tetapi notifikasi gagal dikirim.',
       );
     } on FirebaseException catch (e) {
       _tampilkanPesan(
-        'Gagal menyimpan jadwal: ${e.message ?? e.code}',
+        'Gagal menerima pengajuan: ${e.message ?? e.code}',
       );
     } catch (e) {
       _tampilkanPesan('Terjadi kesalahan: $e');
-    } finally {
-      tempatController.dispose();
     }
-  }
-
-  Widget _dialogPickerButton({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: onTap,
-        icon: Icon(icon, size: 19),
-        label: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(label),
-        ),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: biru,
-          padding: const EdgeInsets.symmetric(
-            horizontal: 13,
-            vertical: 13,
-          ),
-          side: const BorderSide(color: garis),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _tolakPengajuan(int index) async {
@@ -672,10 +437,19 @@ class _GuruDashboardState extends State<GuruDashboard> {
 
       if (alasan == null || !mounted) return;
 
-      await FirebaseFirestore.instance
+      final pengajuanRef = FirebaseFirestore.instance
           .collection('pengajuan_konseling')
-          .doc(id)
-          .update({
+          .doc(id);
+
+      final dokumenTerbaru = await pengajuanRef.get();
+
+      if (!dokumenTerbaru.exists ||
+          dokumenTerbaru.data()?['status'] != 'Menunggu') {
+        _tampilkanPesan('Pengajuan ini sudah diproses.');
+        return;
+      }
+
+      await pengajuanRef.update({
         'status': 'Ditolak',
         'alasanPenolakan': alasan,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -796,23 +570,12 @@ class _GuruDashboardState extends State<GuruDashboard> {
                           ? pengajuan['alasanPenolakan']!
                           : 'Tidak ada keterangan',
                     ),
-                  if (status == 'Diterima') ...[
+                  if (status == 'Diterima')
                     _detailItem(
-                      Icons.event_rounded,
-                      'Tanggal Konseling',
-                      pengajuan['jadwalTanggal'] ?? '-',
+                      Icons.check_circle_outline_rounded,
+                      'Informasi',
+                      'Pengajuan telah diterima. Jadwal konseling akan diinformasikan kemudian.',
                     ),
-                    _detailItem(
-                      Icons.access_time_rounded,
-                      'Waktu Konseling',
-                      pengajuan['jadwalWaktu'] ?? '-',
-                    ),
-                    _detailItem(
-                      Icons.location_on_outlined,
-                      'Tempat Konseling',
-                      pengajuan['jadwalTempat'] ?? '-',
-                    ),
-                  ],
                   const SizedBox(height: 10),
                   if (status == 'Menunggu')
                     Row(
