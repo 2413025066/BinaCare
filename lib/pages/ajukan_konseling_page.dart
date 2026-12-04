@@ -120,7 +120,7 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
         '${tanggal.year}';
   }
 
-  // MENGAMBIL DAFTAR GURU BK DARI FIRESTORE
+  // MENGAMBIL DAFTAR GURU BK
   Stream<QuerySnapshot<Map<String, dynamic>>> _streamGuruBk() {
     return FirebaseFirestore.instance
         .collection('users')
@@ -134,9 +134,9 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
       stream: _streamGuruBk(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Text(
-            'Gagal mengambil daftar Guru BK. Periksa koneksi atau aturan Firestore.',
-            style: TextStyle(
+          return Text(
+            'Gagal mengambil daftar Guru BK: ${snapshot.error}',
+            style: const TextStyle(
               color: Colors.red,
               fontSize: 12,
             ),
@@ -175,7 +175,6 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
           );
         }
 
-        // Pastikan pilihan lama masih tersedia.
         final pilihanMasihAda = daftarGuru.any(
           (guru) => guru.id == _guruBkId,
         );
@@ -238,7 +237,7 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
     );
   }
 
-  // SIMPAN PENGAJUAN KE FIRESTORE
+  // SIMPAN PENGAJUAN DAN KIRIM NOTIFIKASI
   Future<void> _kirimPengajuan() async {
     if (_isLoading) return;
 
@@ -290,20 +289,18 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
           .get();
 
       if (!profilSnapshot.exists) {
-        throw Exception(
-          'Profil siswa tidak ditemukan di Firestore.',
-        );
+        throw Exception('Profil Siswa tidak ditemukan.');
       }
 
       final profil = profilSnapshot.data()!;
 
       if (profil['role'] != 'Siswa') {
         throw Exception(
-          'Hanya akun Siswa yang dapat mengirim pengajuan.',
+          'Akun yang digunakan bukan akun Siswa.',
         );
       }
 
-      // Periksa kembali akun Guru BK yang dipilih.
+      // Ambil dan validasi profil Guru BK.
       final guruSnapshot = await firestore
           .collection('users')
           .doc(_guruBkId)
@@ -328,21 +325,24 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
 
       if (namaGuru.isEmpty) {
         throw Exception(
-          'Nama Guru BK belum tersedia. Periksa profil Guru BK.',
+          'Nama Guru BK belum tersedia.',
         );
       }
 
-      // Simpan pengajuan beserta UID Guru BK.
-      await firestore.collection('pengajuan_konseling').add({
+      // Siapkan dokumen pengajuan.
+      final pengajuanRef = firestore
+          .collection('pengajuan_konseling')
+          .doc();
+
+      // SIMPAN PENGAJUAN TERLEBIH DAHULU.
+      await pengajuanRef.set({
         'siswaId': user.uid,
         'namaSiswa': profil['nama'] ?? '',
         'emailSiswa': profil['email'] ?? user.email ?? '',
         'nis': profil['nis'] ?? '',
         'kelas': profil['kelas'] ?? '',
-
         'guruBkId': _guruBkId,
         'guruBk': namaGuru,
-
         'kategori': _kategori,
         'cerita': _ceritaController.text.trim(),
         'tanggalKonseling': Timestamp.fromDate(
@@ -354,16 +354,50 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
         'createdAt': FieldValue.serverTimestamp(),
       });
 
+      // NOTIFIKASI DIKIRIM TERPISAH.
+      bool notifikasiTerkirim = false;
+
+      try {
+        await firestore.collection('notifications').add({
+          'userId': _guruBkId,
+          'judul': 'Pengajuan Konseling Baru',
+          'pesan':
+              '${profil['nama'] ?? 'Siswa'} mengajukan konseling. '
+              'Silakan periksa pengajuan yang masuk.',
+          'tipe': 'pengajuan',
+          'isRead': false,
+          'createdAt': FieldValue.serverTimestamp(),
+          'pengajuanId': pengajuanRef.id,
+          'pengirimId': user.uid,
+        });
+
+        notifikasiTerkirim = true;
+      } on FirebaseException catch (e) {
+        debugPrint(
+          'NOTIFIKASI GAGAL: ${e.code} - ${e.message}',
+        );
+      } catch (e) {
+        debugPrint('NOTIFIKASI GAGAL: $e');
+      }
+
       if (!mounted) return;
 
-      _tampilkanDialogBerhasil();
+      _tampilkanDialogBerhasil(
+        notifikasiTerkirim: notifikasiTerkirim,
+      );
     } on FirebaseException catch (e) {
+      debugPrint(
+        'PENGAJUAN GAGAL: ${e.code} - ${e.message}',
+      );
+
       if (!mounted) return;
 
       _tampilkanPesan(
-        'Gagal menyimpan pengajuan: ${e.message ?? e.code}',
+        'Gagal menyimpan pengajuan: ${e.code} - ${e.message}',
       );
     } catch (e) {
+      debugPrint('ERROR PENGAJUAN: $e');
+
       if (!mounted) return;
 
       _tampilkanPesan(
@@ -387,11 +421,14 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
         SnackBar(
           content: Text(pesan),
           behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 7),
         ),
       );
   }
 
-  void _tampilkanDialogBerhasil() {
+  void _tampilkanDialogBerhasil({
+    required bool notifikasiTerkirim,
+  }) {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -429,11 +466,16 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
               ),
             ],
           ),
-          content: const Text(
-            'Pengajuan konseling kamu berhasil dibuat. '
-            'Silakan menunggu konfirmasi dari Guru BK.',
+          content: Text(
+            notifikasiTerkirim
+                ? 'Pengajuan konseling berhasil dibuat. '
+                    'Guru BK juga sudah menerima notifikasi. '
+                    'Silakan menunggu konfirmasi.'
+                : 'Pengajuan konseling berhasil dibuat, '
+                    'tetapi notifikasi kepada Guru BK gagal dikirim. '
+                    'Pengajuan tetap tersimpan.',
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 14,
               height: 1.6,
               color: _textGrey,
@@ -508,7 +550,6 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
               children: [
                 _header(),
                 const SizedBox(height: 22),
-
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(20),
@@ -565,19 +606,16 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
                       ),
 
                       const SizedBox(height: 20),
-
                       _label('Guru BK'),
                       const SizedBox(height: 8),
                       _dropdownGuruBk(),
 
                       const SizedBox(height: 20),
-
                       _label('Tanggal Konseling'),
                       const SizedBox(height: 8),
                       _dateField(),
 
                       const SizedBox(height: 20),
-
                       _label('Jam Konseling'),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
@@ -649,7 +687,6 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
                       ),
 
                       const SizedBox(height: 24),
-
                       _sectionTitle(
                         'Tingkat Urgensi',
                         'Seberapa mendesak kamu membutuhkan bantuan?',
@@ -738,7 +775,6 @@ class _AjukanKonselingPageState extends State<AjukanKonselingPage> {
                 ),
 
                 const SizedBox(height: 18),
-
                 const Center(
                   child: Text(
                     'BinaCare • Teman untuk tumbuh dan berkembang',

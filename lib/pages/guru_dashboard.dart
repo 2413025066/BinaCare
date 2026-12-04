@@ -7,6 +7,7 @@ import 'profil_guru_page.dart';
 import 'jadwal_guru_page.dart';
 import 'data_siswa_page.dart';
 import 'riwayat_konseling_guru_page.dart';
+import 'notifikasi_page.dart';
 
 class GuruDashboard extends StatefulWidget {
   const GuruDashboard({super.key});
@@ -66,6 +67,64 @@ class _GuruDashboardState extends State<GuruDashboard> {
         .snapshots();
   }
 
+  // STREAM NOTIFIKASI GURU BK
+  Stream<QuerySnapshot<Map<String, dynamic>>> _streamNotifikasi() {
+    if (_user == null) {
+      return const Stream.empty();
+    }
+
+    return FirebaseFirestore.instance
+        .collection('notifications')
+        .where('userId', isEqualTo: _user.uid)
+        .snapshots();
+  }
+
+  // IKON LONCENG DENGAN TITIK MERAH
+  Widget _ikonNotifikasi() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _streamNotifikasi(),
+      builder: (context, snapshot) {
+        final adaNotifikasiBelumDibaca =
+            snapshot.hasData &&
+            snapshot.data!.docs.any(
+              (doc) => doc.data()['isRead'] == false,
+            );
+
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            IconButton(
+              tooltip: 'Notifikasi',
+              onPressed: _bukaNotifikasi,
+              icon: const Icon(
+                Icons.notifications_none_rounded,
+                color: teks,
+                size: 26,
+              ),
+            ),
+            if (adaNotifikasiBelumDibaca)
+              Positioned(
+                right: 9,
+                top: 8,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: Colors.red,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   String _formatTanggal(DateTime value) {
     const bulan = [
       'Januari',
@@ -114,6 +173,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
 
       return <String, String>{
         'id': doc.id,
+        'siswaId': data['siswaId']?.toString() ?? '',
         'nama': data['namaSiswa']?.toString() ?? '-',
         'kelas': data['kelas']?.toString() ?? '-',
         'alasan': data['cerita']?.toString() ??
@@ -133,7 +193,6 @@ class _GuruDashboardState extends State<GuruDashboard> {
       };
     }).toList();
 
-    // Urutkan berdasarkan tanggal pengajuan terbaru.
     hasil.sort((a, b) {
       final docA = dokumen.firstWhere((doc) => doc.id == a['id']);
       final docB = dokumen.firstWhere((doc) => doc.id == b['id']);
@@ -141,13 +200,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
       final waktuA = docA.data()['createdAt'];
       final waktuB = docB.data()['createdAt'];
 
-      final dateA = waktuA is Timestamp
-          ? waktuA.toDate()
-          : DateTime(2000);
-
-      final dateB = waktuB is Timestamp
-          ? waktuB.toDate()
-          : DateTime(2000);
+      final dateA =
+          waktuA is Timestamp ? waktuA.toDate() : DateTime(2000);
+      final dateB =
+          waktuB is Timestamp ? waktuB.toDate() : DateTime(2000);
 
       return dateB.compareTo(dateA);
     });
@@ -172,6 +228,41 @@ class _GuruDashboardState extends State<GuruDashboard> {
       );
   }
 
+  Future<bool> _kirimNotifikasiSiswa({
+    required Map<String, String> pengajuan,
+    required String judul,
+    required String pesan,
+  }) async {
+    final siswaId = pengajuan['siswaId']?.trim() ?? '';
+    final pengajuanId = pengajuan['id']?.trim() ?? '';
+
+    if (siswaId.isEmpty || pengajuanId.isEmpty || _user == null) {
+      debugPrint(
+        'Notifikasi tidak dikirim: UID siswa, ID pengajuan, '
+        'atau akun Guru BK tidak ditemukan.',
+      );
+      return false;
+    }
+
+    try {
+      await FirebaseFirestore.instance.collection('notifications').add({
+        'userId': siswaId,
+        'judul': judul,
+        'pesan': pesan,
+        'tipe': 'status',
+        'isRead': false,
+        'createdAt': FieldValue.serverTimestamp(),
+        'pengajuanId': pengajuanId,
+        'pengirimId': _user!.uid,
+      });
+
+      return true;
+    } catch (e) {
+      debugPrint('Gagal menyimpan notifikasi: $e');
+      return false;
+    }
+  }
+
   void _bukaProfil() {
     Navigator.push(
       context,
@@ -181,8 +272,17 @@ class _GuruDashboardState extends State<GuruDashboard> {
     );
   }
 
+  void _bukaNotifikasi() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => const NotifikasiPage(),
+      ),
+    );
+  }
+
   Future<void> _terimaPengajuan(int index) async {
-    if (index >= _daftarPengajuan.length) return;
+    if (index < 0 || index >= _daftarPengajuan.length) return;
 
     final pengajuan = _daftarPengajuan[index];
     final id = pengajuan['id'];
@@ -194,6 +294,13 @@ class _GuruDashboardState extends State<GuruDashboard> {
 
     if (pengajuan['status'] != 'Menunggu') {
       _tampilkanPesan('Pengajuan ini sudah diproses.');
+      return;
+    }
+
+    if ((pengajuan['siswaId'] ?? '').isEmpty) {
+      _tampilkanPesan(
+        'UID siswa tidak ditemukan pada data pengajuan.',
+      );
       return;
     }
 
@@ -412,11 +519,25 @@ class _GuruDashboardState extends State<GuruDashboard> {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
+      final notifikasiBerhasil = await _kirimNotifikasiSiswa(
+        pengajuan: pengajuan,
+        judul: 'Pengajuan Konseling Diterima',
+        pesan: 'Pengajuan konseling kamu telah diterima. '
+            'Jadwal: ${_formatTanggal(tanggalJadwal)}, '
+            '$waktuJadwal di ${tempatController.text.trim()}.',
+      );
+
+      if (!mounted) return;
+
       _tampilkanPesan(
-        'Pengajuan diterima dan jadwal berhasil disimpan.',
+        notifikasiBerhasil
+            ? 'Pengajuan diterima dan notifikasi siswa terkirim.'
+            : 'Jadwal berhasil disimpan, tetapi notifikasi siswa gagal dikirim.',
       );
     } on FirebaseException catch (e) {
-      _tampilkanPesan('Gagal menyimpan jadwal: ${e.message ?? e.code}');
+      _tampilkanPesan(
+        'Gagal menyimpan jadwal: ${e.message ?? e.code}',
+      );
     } catch (e) {
       _tampilkanPesan('Terjadi kesalahan: $e');
     } finally {
@@ -454,7 +575,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
   }
 
   Future<void> _tolakPengajuan(int index) async {
-    if (index >= _daftarPengajuan.length) return;
+    if (index < 0 || index >= _daftarPengajuan.length) return;
 
     final pengajuan = _daftarPengajuan[index];
     final id = pengajuan['id'];
@@ -466,6 +587,11 @@ class _GuruDashboardState extends State<GuruDashboard> {
 
     if (pengajuan['status'] != 'Menunggu') {
       _tampilkanPesan('Pengajuan ini sudah diproses.');
+      return;
+    }
+
+    if ((pengajuan['siswaId'] ?? '').isEmpty) {
+      _tampilkanPesan('UID siswa tidak ditemukan pada data pengajuan.');
       return;
     }
 
@@ -482,10 +608,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
           ),
           title: const Row(
             children: [
-              Icon(
-                Icons.assignment_late_outlined,
-                color: Colors.red,
-              ),
+              Icon(Icons.assignment_late_outlined, color: Colors.red),
               SizedBox(width: 10),
               Text('Tolak Pengajuan'),
             ],
@@ -558,11 +681,24 @@ class _GuruDashboardState extends State<GuruDashboard> {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
+      final notifikasiBerhasil = await _kirimNotifikasiSiswa(
+        pengajuan: pengajuan,
+        judul: 'Pengajuan Konseling Ditolak',
+        pesan: 'Pengajuan konseling kamu belum dapat diterima. '
+            'Alasan: $alasan',
+      );
+
+      if (!mounted) return;
+
       _tampilkanPesan(
-        'Pengajuan ditolak. Alasan berhasil disimpan.',
+        notifikasiBerhasil
+            ? 'Pengajuan ditolak dan notifikasi siswa terkirim.'
+            : 'Pengajuan ditolak, tetapi notifikasi siswa gagal dikirim.',
       );
     } on FirebaseException catch (e) {
-      _tampilkanPesan('Gagal menolak pengajuan: ${e.message ?? e.code}');
+      _tampilkanPesan(
+        'Gagal menolak pengajuan: ${e.message ?? e.code}',
+      );
     } catch (e) {
       _tampilkanPesan('Terjadi kesalahan: $e');
     } finally {
@@ -571,7 +707,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
   }
 
   void _lihatDetail(int index) {
-    if (index >= _daftarPengajuan.length) return;
+    if (index < 0 || index >= _daftarPengajuan.length) return;
 
     final pengajuan = _daftarPengajuan[index];
     final status = pengajuan['status'] ?? 'Menunggu';
@@ -584,8 +720,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
         return SafeArea(
           child: Container(
             constraints: BoxConstraints(
-              maxHeight:
-                  MediaQuery.of(sheetContext).size.height * 0.85,
+              maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
             ),
             decoration: const BoxDecoration(
               color: Colors.white,
@@ -862,81 +997,6 @@ class _GuruDashboardState extends State<GuruDashboard> {
     );
   }
 
-  void _bukaNotifikasi() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => SafeArea(
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(26),
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Notifikasi',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                  color: teks,
-                ),
-              ),
-              const SizedBox(height: 22),
-              const Center(
-                child: Icon(
-                  Icons.notifications_none_rounded,
-                  size: 65,
-                  color: biru,
-                ),
-              ),
-              const SizedBox(height: 15),
-              const Center(
-                child: Text(
-                  'Belum ada notifikasi',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: teks,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 7),
-              const Text(
-                'Notifikasi akan ditampilkan di sini ketika fitur '
-                'notifikasi sudah diaktifkan.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: teksSekunder,
-                  height: 1.5,
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(sheetContext),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: biru,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                  ),
-                  child: const Text('Tutup'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   void _bukaMenu(String menu) {
     switch (menu) {
       case 'Pengajuan Konseling':
@@ -1017,7 +1077,6 @@ class _GuruDashboardState extends State<GuruDashboard> {
         }
 
         final dokumen = snapshot.data?.docs ?? [];
-
         _daftarPengajuan = _ubahDataFirestore(dokumen);
 
         final jumlahMenunggu = _daftarPengajuan
@@ -1083,15 +1142,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: 'Notifikasi',
-                onPressed: _bukaNotifikasi,
-                icon: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: teks,
-                  size: 26,
-                ),
-              ),
+              _ikonNotifikasi(),
               Padding(
                 padding: const EdgeInsets.only(right: 16),
                 child: InkWell(

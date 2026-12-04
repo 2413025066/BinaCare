@@ -1,10 +1,14 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'ajukan_konseling_page.dart';
 import 'status_pengajuan_page.dart';
 import 'jadwal_konseling_page.dart';
 import 'riwayat_konseling_page.dart';
 import 'profil_siswa_page.dart';
+import 'notifikasi_page.dart';
 
 class StudentDashboard extends StatelessWidget {
   const StudentDashboard({super.key});
@@ -18,6 +22,72 @@ class StudentDashboard extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => page),
+    );
+  }
+
+  void _openNotifications(BuildContext context) {
+    _openPage(context, const NotifikasiPage());
+  }
+
+  // IKON NOTIFIKASI DENGAN TITIK MERAH REALTIME
+  Widget _notificationBell(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return IconButton(
+        onPressed: () => _openNotifications(context),
+        icon: const Icon(
+          Icons.notifications_none_rounded,
+          color: textColor,
+          size: 24,
+        ),
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('notifications')
+          .where('userId', isEqualTo: user.uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final adaNotifikasiBelumDibaca =
+            snapshot.hasData &&
+            snapshot.data!.docs.any(
+              (doc) => doc.data()['isRead'] == false,
+            );
+
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            IconButton(
+              onPressed: () => _openNotifications(context),
+              icon: const Icon(
+                Icons.notifications_none_rounded,
+                color: textColor,
+                size: 24,
+              ),
+            ),
+
+            if (adaNotifikasiBelumDibaca)
+              Positioned(
+                right: 9,
+                top: 8,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: Colors.red,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -64,25 +134,11 @@ class StudentDashboard extends StatelessWidget {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0xFFE7EDF4)),
-            ),
-            child: IconButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Fitur notifikasi akan dibuat selanjutnya.',
-                    ),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
-              icon: const Icon(
-                Icons.notifications_none_rounded,
-                color: textColor,
-                size: 24,
+              border: Border.all(
+                color: const Color(0xFFE7EDF4),
               ),
             ),
+            child: _notificationBell(context),
           ),
         ],
       ),
