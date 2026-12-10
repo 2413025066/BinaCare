@@ -8,6 +8,7 @@ import 'jadwal_guru_page.dart';
 import 'data_siswa_page.dart';
 import 'riwayat_konseling_guru_page.dart';
 import 'notifikasi_page.dart';
+import 'pengajuan_konseling_guru_page.dart';
 
 class GuruDashboard extends StatefulWidget {
   const GuruDashboard({super.key});
@@ -24,16 +25,21 @@ class _GuruDashboardState extends State<GuruDashboard> {
   static const Color teksSekunder = Color(0xFF778396);
   static const Color garis = Color(0xFFE7EDF4);
 
-  String _namaGuru = 'Guru BK';
-  List<Map<String, String>> _daftarPengajuan = [];
-
   final User? _user = FirebaseAuth.instance.currentUser;
+
+  String _namaGuru = 'Guru BK';
+
+  List<Map<String, String>> _daftarPengajuan = [];
 
   @override
   void initState() {
     super.initState();
     _ambilProfilGuru();
   }
+
+  // =====================================================
+  // MENGAMBIL PROFIL GURU BK
+  // =====================================================
 
   Future<void> _ambilProfilGuru() async {
     if (_user == null) return;
@@ -48,13 +54,18 @@ class _GuruDashboardState extends State<GuruDashboard> {
 
       if (dokumen.exists) {
         setState(() {
-          _namaGuru = dokumen.data()?['nama']?.toString() ?? 'Guru BK';
+          _namaGuru =
+              dokumen.data()?['nama']?.toString() ?? 'Guru BK';
         });
       }
     } catch (e) {
       debugPrint('Gagal mengambil profil Guru BK: $e');
     }
   }
+
+  // =====================================================
+  // STREAM PENGAJUAN DARI FIRESTORE
+  // =====================================================
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _streamPengajuan() {
     if (_user == null) {
@@ -66,6 +77,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
         .where('guruBkId', isEqualTo: _user.uid)
         .snapshots();
   }
+
+  // =====================================================
+  // STREAM NOTIFIKASI
+  // =====================================================
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _streamNotifikasi() {
     if (_user == null) {
@@ -123,6 +138,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
     );
   }
 
+  // =====================================================
+  // FORMAT TANGGAL
+  // =====================================================
+
   String _formatTanggal(DateTime value) {
     const bulan = [
       'Januari',
@@ -154,6 +173,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
     return '-';
   }
 
+  // =====================================================
+  // MENGUBAH DATA FIRESTORE MENJADI FORMAT TAMPILAN
+  // =====================================================
+
   List<Map<String, String>> _ubahDataFirestore(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> dokumen,
   ) {
@@ -175,9 +198,12 @@ class _GuruDashboardState extends State<GuruDashboard> {
         'kategori': data['kategori']?.toString() ?? '-',
         'tanggal': _tanggalDariData(tanggalPengajuan),
         'status': data['status']?.toString() ?? 'Menunggu',
-        'jadwalTanggal': _tanggalDariData(data['tanggalKonseling']),
-        'jadwalWaktu': data['jamKonseling']?.toString() ?? '-',
-        'jadwalTempat': data['tempat']?.toString() ?? '-',
+        'jadwalTanggal':
+            _tanggalDariData(data['tanggalKonseling']),
+        'jadwalWaktu':
+            data['jamKonseling']?.toString() ?? '-',
+        'jadwalTempat':
+            data['tempat']?.toString() ?? '-',
         'alasanPenolakan':
             data['alasanPenolakan']?.toString() ?? '',
         'urgensi': data['urgensi']?.toString() ?? '-',
@@ -187,8 +213,12 @@ class _GuruDashboardState extends State<GuruDashboard> {
     }).toList();
 
     hasil.sort((a, b) {
-      final docA = dokumen.firstWhere((doc) => doc.id == a['id']);
-      final docB = dokumen.firstWhere((doc) => doc.id == b['id']);
+      final docA = dokumen.firstWhere(
+        (doc) => doc.id == a['id'],
+      );
+      final docB = dokumen.firstWhere(
+        (doc) => doc.id == b['id'],
+      );
 
       final waktuA = docA.data()['createdAt'];
       final waktuB = docB.data()['createdAt'];
@@ -203,6 +233,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
 
     return hasil;
   }
+
+  // =====================================================
+  // PESAN
+  // =====================================================
 
   void _tampilkanPesan(String pesan) {
     if (!mounted) return;
@@ -221,37 +255,9 @@ class _GuruDashboardState extends State<GuruDashboard> {
       );
   }
 
-  Future<bool> _kirimNotifikasiSiswa({
-    required Map<String, String> pengajuan,
-    required String judul,
-    required String pesan,
-  }) async {
-    final siswaId = pengajuan['siswaId']?.trim() ?? '';
-    final pengajuanId = pengajuan['id']?.trim() ?? '';
-
-    if (siswaId.isEmpty || pengajuanId.isEmpty || _user == null) {
-      debugPrint('Notifikasi tidak dikirim: data penerima atau pengirim tidak ditemukan.');
-      return false;
-    }
-
-    try {
-      await FirebaseFirestore.instance.collection('notifications').add({
-        'userId': siswaId,
-        'judul': judul,
-        'pesan': pesan,
-        'tipe': 'status',
-        'isRead': false,
-        'createdAt': FieldValue.serverTimestamp(),
-        'pengajuanId': pengajuanId,
-        'pengirimId': _user.uid,
-      });
-
-      return true;
-    } catch (e) {
-      debugPrint('Gagal menyimpan notifikasi: $e');
-      return false;
-    }
-  }
+  // =====================================================
+  // NAVIGASI HALAMAN
+  // =====================================================
 
   void _bukaProfil() {
     Navigator.push(
@@ -271,491 +277,12 @@ class _GuruDashboardState extends State<GuruDashboard> {
     );
   }
 
-  // TERIMA PENGAJUAN LANGSUNG TANPA MEMILIH JADWAL
-  Future<void> _terimaPengajuan(int index) async {
-    if (index < 0 || index >= _daftarPengajuan.length) return;
-
-    final pengajuan = _daftarPengajuan[index];
-    final id = pengajuan['id'];
-
-    if (id == null || id.isEmpty) {
-      _tampilkanPesan('ID pengajuan tidak ditemukan.');
-      return;
-    }
-
-    if (pengajuan['status'] != 'Menunggu') {
-      _tampilkanPesan('Pengajuan ini sudah diproses.');
-      return;
-    }
-
-    if ((pengajuan['siswaId'] ?? '').isEmpty) {
-      _tampilkanPesan('UID siswa tidak ditemukan.');
-      return;
-    }
-
-    try {
-      final pengajuanRef = FirebaseFirestore.instance
-          .collection('pengajuan_konseling')
-          .doc(id);
-
-      // Memastikan status masih Menunggu sebelum menerima.
-      final dokumenTerbaru = await pengajuanRef.get();
-
-      if (!dokumenTerbaru.exists) {
-        _tampilkanPesan('Data pengajuan tidak ditemukan.');
-        return;
-      }
-
-      if (dokumenTerbaru.data()?['status'] != 'Menunggu') {
-        _tampilkanPesan('Pengajuan ini sudah diproses.');
-        return;
-      }
-
-      await pengajuanRef.update({
-        'status': 'Diterima',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      final notifikasiBerhasil = await _kirimNotifikasiSiswa(
-        pengajuan: pengajuan,
-        judul: 'Pengajuan Konseling Diterima',
-        pesan: 'Pengajuan konseling kamu telah diterima oleh Guru BK. '
-            'Silakan hubungi Guru BK untuk informasi jadwal konseling.',
-      );
-
-      if (!mounted) return;
-
-      _tampilkanPesan(
-        notifikasiBerhasil
-            ? 'Pengajuan berhasil diterima dan notifikasi terkirim.'
-            : 'Pengajuan berhasil diterima, tetapi notifikasi gagal dikirim.',
-      );
-    } on FirebaseException catch (e) {
-      _tampilkanPesan(
-        'Gagal menerima pengajuan: ${e.message ?? e.code}',
-      );
-    } catch (e) {
-      _tampilkanPesan('Terjadi kesalahan: $e');
-    }
-  }
-
-  Future<void> _tolakPengajuan(int index) async {
-    if (index < 0 || index >= _daftarPengajuan.length) return;
-
-    final pengajuan = _daftarPengajuan[index];
-    final id = pengajuan['id'];
-
-    if (id == null || id.isEmpty) {
-      _tampilkanPesan('ID pengajuan tidak ditemukan.');
-      return;
-    }
-
-    if (pengajuan['status'] != 'Menunggu') {
-      _tampilkanPesan('Pengajuan ini sudah diproses.');
-      return;
-    }
-
-    if ((pengajuan['siswaId'] ?? '').isEmpty) {
-      _tampilkanPesan('UID siswa tidak ditemukan pada data pengajuan.');
-      return;
-    }
-
-    final alasanController = TextEditingController();
-
-    try {
-      final alasan = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.assignment_late_outlined, color: Colors.red),
-              SizedBox(width: 10),
-              Text('Tolak Pengajuan'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Tuliskan alasan penolakan untuk '
-                '${pengajuan['nama'] ?? 'siswa ini'}.',
-                style: const TextStyle(
-                  color: teksSekunder,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: alasanController,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  labelText: 'Alasan penolakan',
-                  hintText: 'Masukkan alasan yang jelas',
-                  alignLabelWithHint: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: garis),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final alasan = alasanController.text.trim();
-
-                if (alasan.isEmpty) {
-                  _tampilkanPesan('Alasan penolakan wajib diisi.');
-                  return;
-                }
-
-                Navigator.pop(dialogContext, alasan);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red.shade700,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Tolak Pengajuan'),
-            ),
-          ],
-        ),
-      );
-
-      if (alasan == null || !mounted) return;
-
-      final pengajuanRef = FirebaseFirestore.instance
-          .collection('pengajuan_konseling')
-          .doc(id);
-
-      final dokumenTerbaru = await pengajuanRef.get();
-
-      if (!dokumenTerbaru.exists ||
-          dokumenTerbaru.data()?['status'] != 'Menunggu') {
-        _tampilkanPesan('Pengajuan ini sudah diproses.');
-        return;
-      }
-
-      await pengajuanRef.update({
-        'status': 'Ditolak',
-        'alasanPenolakan': alasan,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      final notifikasiBerhasil = await _kirimNotifikasiSiswa(
-        pengajuan: pengajuan,
-        judul: 'Pengajuan Konseling Ditolak',
-        pesan: 'Pengajuan konseling kamu belum dapat diterima. '
-            'Alasan: $alasan',
-      );
-
-      if (!mounted) return;
-
-      _tampilkanPesan(
-        notifikasiBerhasil
-            ? 'Pengajuan ditolak dan notifikasi siswa terkirim.'
-            : 'Pengajuan ditolak, tetapi notifikasi siswa gagal dikirim.',
-      );
-    } on FirebaseException catch (e) {
-      _tampilkanPesan(
-        'Gagal menolak pengajuan: ${e.message ?? e.code}',
-      );
-    } catch (e) {
-      _tampilkanPesan('Terjadi kesalahan: $e');
-    } finally {
-      alasanController.dispose();
-    }
-  }
-
-  void _lihatDetail(int index) {
-    if (index < 0 || index >= _daftarPengajuan.length) return;
-
-    final pengajuan = _daftarPengajuan[index];
-    final status = pengajuan['status'] ?? 'Menunggu';
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
-            ),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(28),
-              ),
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 42,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDDE4EC),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  const Text(
-                    'Detail Pengajuan',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                      color: teks,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  _detailItem(
-                    Icons.person_outline_rounded,
-                    'Nama Siswa',
-                    pengajuan['nama'] ?? '-',
-                  ),
-                  _detailItem(
-                    Icons.school_outlined,
-                    'Kelas',
-                    pengajuan['kelas'] ?? '-',
-                  ),
-                  _detailItem(
-                    Icons.badge_outlined,
-                    'NIS',
-                    pengajuan['nis'] ?? '-',
-                  ),
-                  _detailItem(
-                    Icons.category_outlined,
-                    'Kategori Konseling',
-                    pengajuan['kategori'] ?? '-',
-                  ),
-                  _detailItem(
-                    Icons.chat_bubble_outline_rounded,
-                    'Cerita atau Alasan Konseling',
-                    pengajuan['alasan'] ?? '-',
-                  ),
-                  _detailItem(
-                    Icons.calendar_today_outlined,
-                    'Tanggal Pengajuan',
-                    pengajuan['tanggal'] ?? '-',
-                  ),
-                  _detailItem(
-                    Icons.info_outline_rounded,
-                    'Status',
-                    status,
-                  ),
-                  if (status == 'Ditolak')
-                    _detailItem(
-                      Icons.comment_outlined,
-                      'Alasan Penolakan',
-                      pengajuan['alasanPenolakan']?.isNotEmpty == true
-                          ? pengajuan['alasanPenolakan']!
-                          : 'Tidak ada keterangan',
-                    ),
-                  if (status == 'Diterima')
-                    _detailItem(
-                      Icons.check_circle_outline_rounded,
-                      'Informasi',
-                      'Pengajuan telah diterima. Jadwal konseling akan diinformasikan kemudian.',
-                    ),
-                  const SizedBox(height: 10),
-                  if (status == 'Menunggu')
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(sheetContext);
-                              _tolakPengajuan(index);
-                            },
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              size: 18,
-                            ),
-                            label: const Text('Tolak'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.red,
-                              side: const BorderSide(
-                                color: Color(0xFFF0B8B8),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 13,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(sheetContext);
-                              _terimaPengajuan(index);
-                            },
-                            icon: const Icon(
-                              Icons.check_rounded,
-                              size: 18,
-                            ),
-                            label: const Text('Terima'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: biru,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 13,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(sheetContext),
-                        child: const Text('Tutup'),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _detailItem(
-    IconData icon,
-    String label,
-    String value,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 17),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF3FA),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Icon(icon, color: biru, size: 21),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: teksSekunder,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: teks,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _lihatSemuaPengajuan() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => SafeArea(
-        child: Container(
-          height: MediaQuery.of(sheetContext).size.height * 0.78,
-          decoration: const BoxDecoration(
-            color: latar,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(28),
-            ),
-          ),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 17, 12, 12),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Semua Pengajuan',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: teks,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(sheetContext),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: _daftarPengajuan.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Belum ada pengajuan.',
-                          style: TextStyle(color: teksSekunder),
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(
-                          16,
-                          0,
-                          16,
-                          20,
-                        ),
-                        itemCount: _daftarPengajuan.length,
-                        itemBuilder: (_, index) => _pengajuanCard(index),
-                      ),
-              ),
-            ],
-          ),
-        ),
+  // Halaman khusus Pengajuan Konseling
+  void _bukaHalamanPengajuan() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => const PengajuanKonselingGuruPage(),
       ),
     );
   }
@@ -763,7 +290,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
   void _bukaMenu(String menu) {
     switch (menu) {
       case 'Pengajuan Konseling':
-        _lihatSemuaPengajuan();
+        _bukaHalamanPengajuan();
         break;
 
       case 'Jadwal Konseling':
@@ -801,6 +328,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
     }
   }
 
+  // =====================================================
+  // TAMPILAN DASHBOARD
+  // =====================================================
+
   @override
   Widget build(BuildContext context) {
     if (_user == null) {
@@ -831,7 +362,8 @@ class _GuruDashboardState extends State<GuruDashboard> {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  'Gagal mengambil pengajuan konseling.\n${snapshot.error}',
+                  'Gagal mengambil pengajuan konseling.\n'
+                  '${snapshot.error}',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -840,6 +372,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
         }
 
         final dokumen = snapshot.data?.docs ?? [];
+
         _daftarPengajuan = _ubahDataFirestore(dokumen);
 
         final jumlahMenunggu = _daftarPengajuan
@@ -869,7 +402,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
                   height: 42,
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF4D91D0), biruGelap],
+                      colors: [
+                        Color(0xFF4D91D0),
+                        biruGelap,
+                      ],
                     ),
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -968,8 +504,11 @@ class _GuruDashboardState extends State<GuruDashboard> {
                     ),
                   ),
                   const SizedBox(height: 24),
+
                   _bannerPengajuan(jumlahMenunggu),
+
                   const SizedBox(height: 26),
+
                   const Text(
                     'Ringkasan Pengajuan',
                     style: TextStyle(
@@ -979,6 +518,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
                     ),
                   ),
                   const SizedBox(height: 13),
+
                   Row(
                     children: [
                       Expanded(
@@ -1012,7 +552,9 @@ class _GuruDashboardState extends State<GuruDashboard> {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 27),
+
                   Row(
                     children: [
                       const Expanded(
@@ -1045,26 +587,30 @@ class _GuruDashboardState extends State<GuruDashboard> {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 13),
+
                   GridView.count(
                     crossAxisCount: 2,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
-                    childAspectRatio: 1.28,
+                    childAspectRatio: 1.10,
                     children: [
                       _menuCard(
                         icon: Icons.assignment_outlined,
                         title: 'Pengajuan Konseling',
                         subtitle: 'Kelola permohonan siswa',
-                        onTap: () => _bukaMenu('Pengajuan Konseling'),
+                        onTap: () =>
+                            _bukaMenu('Pengajuan Konseling'),
                       ),
                       _menuCard(
                         icon: Icons.calendar_month_rounded,
                         title: 'Jadwal Konseling',
                         subtitle: 'Atur waktu konseling',
-                        onTap: () => _bukaMenu('Jadwal Konseling'),
+                        onTap: () =>
+                            _bukaMenu('Jadwal Konseling'),
                       ),
                       _menuCard(
                         icon: Icons.groups_rounded,
@@ -1076,11 +622,14 @@ class _GuruDashboardState extends State<GuruDashboard> {
                         icon: Icons.history_rounded,
                         title: 'Riwayat Konseling',
                         subtitle: 'Lihat riwayat layanan',
-                        onTap: () => _bukaMenu('Riwayat Konseling'),
+                        onTap: () =>
+                            _bukaMenu('Riwayat Konseling'),
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 27),
+
                   Row(
                     children: [
                       const Expanded(
@@ -1094,7 +643,7 @@ class _GuruDashboardState extends State<GuruDashboard> {
                         ),
                       ),
                       TextButton(
-                        onPressed: _lihatSemuaPengajuan,
+                        onPressed: _bukaHalamanPengajuan,
                         child: const Text(
                           'Lihat Semua',
                           style: TextStyle(
@@ -1106,31 +655,11 @@ class _GuruDashboardState extends State<GuruDashboard> {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 5),
+
                   if (_daftarPengajuan.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(28),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: garis),
-                      ),
-                      child: const Column(
-                        children: [
-                          Icon(
-                            Icons.inbox_rounded,
-                            size: 42,
-                            color: Color(0xFF9AA7B5),
-                          ),
-                          SizedBox(height: 10),
-                          Text(
-                            'Belum ada pengajuan konseling.',
-                            style: TextStyle(color: teksSekunder),
-                          ),
-                        ],
-                      ),
-                    )
+                    _tampilanKosong()
                   else
                     ...List.generate(
                       _daftarPengajuan.length < 3
@@ -1147,20 +676,27 @@ class _GuruDashboardState extends State<GuruDashboard> {
     );
   }
 
+  // =====================================================
+  // BANNER PENGAJUAN
+  // =====================================================
+
   Widget _bannerPengajuan(int jumlahMenunggu) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF347DB6), biruGelap],
+          colors: [
+            Color(0xFF347DB6),
+            biruGelap,
+          ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: biru.withValues(alpha: 0.20),
+            color: biru.withOpacity(0.20),
             blurRadius: 20,
             offset: const Offset(0, 9),
           ),
@@ -1203,8 +739,11 @@ class _GuruDashboardState extends State<GuruDashboard> {
                 ),
                 const SizedBox(height: 18),
                 ElevatedButton.icon(
-                  onPressed: _lihatSemuaPengajuan,
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                  onPressed: _bukaHalamanPengajuan,
+                  icon: const Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 16,
+                  ),
                   label: const Text('Lihat Pengajuan'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.white,
@@ -1225,6 +764,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
       ),
     );
   }
+
+  // =====================================================
+  // KARTU STATISTIK
+  // =====================================================
 
   Widget _statCard({
     required String title,
@@ -1253,7 +796,11 @@ class _GuruDashboardState extends State<GuruDashboard> {
               color: warnaLatar,
               borderRadius: BorderRadius.circular(11),
             ),
-            child: Icon(icon, color: warna, size: 19),
+            child: Icon(
+              icon,
+              color: warna,
+              size: 19,
+            ),
           ),
           const SizedBox(height: 12),
           Text(
@@ -1279,6 +826,10 @@ class _GuruDashboardState extends State<GuruDashboard> {
       ),
     );
   }
+
+  // =====================================================
+  // KARTU MENU
+  // =====================================================
 
   Widget _menuCard({
     required IconData icon,
@@ -1309,7 +860,11 @@ class _GuruDashboardState extends State<GuruDashboard> {
                   color: const Color(0xFFEAF3FA),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(icon, color: biru, size: 23),
+                child: Icon(
+                  icon,
+                  color: biru,
+                  size: 23,
+                ),
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1343,6 +898,40 @@ class _GuruDashboardState extends State<GuruDashboard> {
       ),
     );
   }
+
+  // =====================================================
+  // TAMPILAN KOSONG
+  // =====================================================
+
+  Widget _tampilanKosong() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: garis),
+      ),
+      child: const Column(
+        children: [
+          Icon(
+            Icons.inbox_rounded,
+            size: 42,
+            color: Color(0xFF9AA7B5),
+          ),
+          SizedBox(height: 10),
+          Text(
+            'Belum ada pengajuan konseling.',
+            style: TextStyle(color: teksSekunder),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =====================================================
+  // KARTU PENGAJUAN TERBARU DI DASHBOARD
+  // =====================================================
 
   Widget _pengajuanCard(int index) {
     final pengajuan = _daftarPengajuan[index];
@@ -1440,7 +1029,11 @@ class _GuruDashboardState extends State<GuruDashboard> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(ikonStatus, color: warnaStatus, size: 12),
+                    Icon(
+                      ikonStatus,
+                      color: warnaStatus,
+                      size: 12,
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       status,
@@ -1476,54 +1069,22 @@ class _GuruDashboardState extends State<GuruDashboard> {
                 ),
               ),
               TextButton(
-                onPressed: () => _lihatDetail(index),
+                onPressed: _bukaHalamanPengajuan,
                 style: TextButton.styleFrom(
                   foregroundColor: biru,
                   padding: const EdgeInsets.symmetric(horizontal: 9),
                   minimumSize: const Size(0, 34),
                 ),
                 child: const Text(
-                  'Detail',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                  'Lihat Pengajuan',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                  ),
                 ),
               ),
             ],
           ),
-          if (status == 'Menunggu') ...[
-            const SizedBox(height: 5),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _tolakPengajuan(index),
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                    label: const Text('Tolak'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFD64545),
-                      side: const BorderSide(
-                        color: Color(0xFFF1CACA),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () => _terimaPengajuan(index),
-                    icon: const Icon(Icons.check_rounded, size: 16),
-                    label: const Text('Terima'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: biru,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );
