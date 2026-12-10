@@ -14,7 +14,6 @@ class PengajuanKonselingGuruPage extends StatefulWidget {
 class _PengajuanKonselingGuruPageState
     extends State<PengajuanKonselingGuruPage> {
   static const Color biru = Color(0xFF2F6FA3);
-  static const Color biruGelap = Color(0xFF214F82);
   static const Color latar = Color(0xFFF5F8FC);
   static const Color teks = Color(0xFF202B3C);
   static const Color teksSekunder = Color(0xFF778396);

@@ -238,22 +238,6 @@ class _GuruDashboardState extends State<GuruDashboard> {
   // PESAN
   // =====================================================
 
-  void _tampilkanPesan(String pesan) {
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(pesan),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          margin: const EdgeInsets.all(16),
-        ),
-      );
-  }
 
   // =====================================================
   // NAVIGASI HALAMAN
